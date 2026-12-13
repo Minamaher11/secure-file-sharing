@@ -1,5 +1,6 @@
 const express = require('express');
 const healthRoutes = require('./routes/healthRoutes');
+const authRoutes = require('./routes/authRoutes');
 const notFoundHandler = require('./middlewares/notFoundHandler');
 const errorHandler = require('./middlewares/errorHandler');
 
@@ -11,6 +12,7 @@ function createApp() {
 
   app.use(express.json());
   app.use('/health', healthRoutes);
+  app.use('/auth', authRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

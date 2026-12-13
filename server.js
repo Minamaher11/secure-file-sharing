@@ -1,5 +1,6 @@
 const env = require('./config/env');
 const { initDb, closeDb } = require('./config/db');
+const authService = require('./services/authService');
 const createApp = require('./app');
 
 function registerShutdown(server) {
@@ -14,8 +15,9 @@ function registerShutdown(server) {
   process.on('SIGTERM', shutdown);
 }
 
-function startServer() {
+async function startServer() {
   initDb();
+  await authService.seedInitialAdmin();
   const app = createApp();
   const server = app.listen(env.port, () => {
     console.log(`Server listening on port ${env.port} (${env.nodeEnv})`);
@@ -25,7 +27,10 @@ function startServer() {
 }
 
 if (require.main === module) {
-  startServer();
+  startServer().catch((err) => {
+    console.error('[FATAL]', err && err.stack ? err.stack : err);
+    process.exit(1);
+  });
 }
 
 module.exports = {

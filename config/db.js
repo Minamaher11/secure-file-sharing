@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const env = require('./env');
+const { initializeSchema } = require('./schema');
 
 let dbInstance = null;
 
@@ -20,6 +21,7 @@ function initDb() {
   ensureDbDirectory(env.dbPath);
   const db = new DatabaseSync(env.dbPath);
   db.exec('PRAGMA foreign_keys = ON;');
+  initializeSchema(db);
   dbInstance = db;
   return dbInstance;
 }
