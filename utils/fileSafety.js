@@ -202,7 +202,7 @@ async function deleteFileSafely(uploadDir, storedName) {
 }
 
 function buildContentDisposition(originalName) {
-  const safeName = originalName.replace(/["\r\n]/g, '_');
+  const safeName = originalName.replace(/["\\;\r\n]|[^\x20-\x7E]/g, '_');
   return `attachment; filename="${safeName}"`;
 }
 

@@ -1,6 +1,7 @@
 const express = require('express');
 const asyncHandler = require('../utils/asyncHandler');
 const { requireAuth } = require('../middlewares/authMiddleware');
+const { safeParsingMiddleware } = require('../middlewares/safeParsing');
 const { uploadSingleFile } = require('../middlewares/uploadMiddleware');
 const {
   validateBody,
@@ -18,7 +19,7 @@ const router = express.Router();
 
 router.use(requireAuth);
 
-router.post('/', uploadSingleFile, asyncHandler(fileController.upload));
+router.post('/', uploadSingleFile, safeParsingMiddleware, asyncHandler(fileController.upload));
 router.get('/', asyncHandler(fileController.list));
 router.get('/search', validateQuery(validateFileSearchQuery), asyncHandler(fileController.search));
 router.get('/:id', validateParams(validateFileIdParam), asyncHandler(fileController.getById));

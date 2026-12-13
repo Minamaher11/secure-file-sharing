@@ -35,9 +35,9 @@ function buildLogRecord({ eventType, severity = 'INFO', actor, req, context, sta
     severity,
     actorId: actor && actor.id ? actor.id : null,
     actorEmail: actor && actor.email ? sanitizeLogText(actor.email, 254) : null,
-    ipAddress: reqCtx.ipAddress || 'unknown',
-    method: reqCtx.method || 'UNKNOWN',
-    path: reqCtx.path || '/',
+    ipAddress: sanitizeLogText(reqCtx.ipAddress, 64) || 'unknown',
+    method: sanitizeLogText(reqCtx.method, 16).toUpperCase() || 'UNKNOWN',
+    path: sanitizeLogText(reqCtx.path, 200) || '/',
     statusCode: Number.isInteger(statusCode) ? statusCode : null,
     details: encryptedDetails,
   };

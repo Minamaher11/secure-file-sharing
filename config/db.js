@@ -21,6 +21,7 @@ function initDb() {
   ensureDbDirectory(env.dbPath);
   const db = new DatabaseSync(env.dbPath);
   db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
   initializeSchema(db);
   dbInstance = db;
   return dbInstance;
