@@ -1,22 +1,23 @@
 const authService = require('../services/authService');
+const { extractRequestContext } = require('../services/securityLogService');
 
 async function register(req, res) {
-  const user = await authService.registerUser(req.body);
+  const user = await authService.registerUser(req.body, extractRequestContext(req));
   res.status(201).json({ user });
 }
 
 async function login(req, res) {
-  const challenge = await authService.loginUser(req.body);
+  const challenge = await authService.loginUser(req.body, extractRequestContext(req));
   res.status(200).json(challenge);
 }
 
 function verifyMfa(req, res) {
-  const session = authService.verifyMfaChallenge(req.body);
+  const session = authService.verifyMfaChallenge(req.body, extractRequestContext(req));
   res.status(200).json(session);
 }
 
 function logout(req, res) {
-  authService.logoutSession(req.sessionTokenHash);
+  authService.logoutSession(req.sessionTokenHash, req.user, extractRequestContext(req));
   res.status(200).json({ message: 'Logged out' });
 }
 

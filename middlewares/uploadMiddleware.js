@@ -7,6 +7,10 @@ const upload = multer({
   limits: {
     fileSize: env.maxUploadBytes,
     files: 1,
+    fields: 5,
+    fieldSize: 2048,
+    parts: 6,
+    headerPairs: 50,
   },
 });
 

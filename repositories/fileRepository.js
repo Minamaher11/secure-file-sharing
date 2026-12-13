@@ -3,22 +3,13 @@ const { getDb } = require('../config/db');
 const PUBLIC_COLUMNS =
   'id, owner_id, original_name, mime_type, extension, size_bytes, description, created_at, updated_at';
 
-function escapeLikePattern(term) {
-  return term.replace(/[\\%_]/g, '\\$&');
-}
-
-function buildSearchQuery({ ownerId, query, extension, mimeType, limit, offset }) {
+function buildFilterConditions({ ownerId, extension, mimeType }) {
   const conditions = [];
   const params = [];
 
   if (ownerId !== null && ownerId !== undefined) {
     conditions.push('owner_id = ?');
     params.push(ownerId);
-  }
-  if (query) {
-    const pattern = `%${escapeLikePattern(query)}%`;
-    conditions.push("(original_name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')");
-    params.push(pattern, pattern);
   }
   if (extension) {
     conditions.push('extension = ?');
@@ -30,10 +21,13 @@ function buildSearchQuery({ ownerId, query, extension, mimeType, limit, offset }
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const sql = `SELECT ${PUBLIC_COLUMNS} FROM files ${whereClause} ORDER BY id DESC LIMIT ? OFFSET ?`;
-  params.push(limit, offset);
+  return { whereClause, params };
+}
 
-  return { sql, params };
+function buildSearchQuery(filters) {
+  const { whereClause, params } = buildFilterConditions(filters);
+  const sql = `SELECT ${PUBLIC_COLUMNS} FROM files ${whereClause} ORDER BY id DESC LIMIT ? OFFSET ?`;
+  return { sql, params: [...params, filters.limit, filters.offset] };
 }
 
 function findById(id) {
@@ -72,9 +66,22 @@ function listAll() {
     .all();
 }
 
+function listFiltered(filters) {
+  const { whereClause, params } = buildFilterConditions(filters);
+  const sql = `SELECT ${PUBLIC_COLUMNS} FROM files ${whereClause} ORDER BY id DESC`;
+  return getDb().prepare(sql).all(...params);
+}
+
 function searchFiles(filters) {
   const { sql, params } = buildSearchQuery(filters);
   return getDb().prepare(sql).all(...params);
+}
+
+function listStoredNames() {
+  return getDb()
+    .prepare('SELECT stored_name FROM files')
+    .all()
+    .map((row) => row.stored_name);
 }
 
 function updateMetadata(id, { originalName, description }) {
@@ -97,7 +104,9 @@ module.exports = {
   findById,
   listByOwner,
   listAll,
+  listFiltered,
   searchFiles,
+  listStoredNames,
   updateMetadata,
   deleteById,
 };

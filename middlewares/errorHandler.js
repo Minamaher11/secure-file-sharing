@@ -4,12 +4,25 @@ function isMalformedJsonError(err) {
   return err instanceof SyntaxError && err.status === 400 && 'body' in err;
 }
 
+function isPayloadTooLargeError(err) {
+  return Boolean(err && (err.type === 'entity.too.large' || err.status === 413));
+}
+
 function normalizeError(err) {
   if (err instanceof AppError) {
     return {
       statusCode: err.statusCode,
       code: err.code,
       message: err.message,
+      isOperational: true,
+    };
+  }
+
+  if (isPayloadTooLargeError(err)) {
+    return {
+      statusCode: 413,
+      code: 'PAYLOAD_TOO_LARGE',
+      message: 'Request payload exceeds maximum allowed size',
       isOperational: true,
     };
   }

@@ -129,10 +129,7 @@ function assertValidContentSignature(ext, buf) {
   }
 }
 
-/**
- * Validates size, name, extension, MIME type, and content signature for an uploaded file.
- */
-function validateUploadedFile(file, maxBytes) {
+function assertValidFileBuffer(file, maxBytes) {
   if (!file || !Buffer.isBuffer(file.buffer)) {
     throw new AppError('File upload is required', 400, 'VALIDATION_ERROR');
   }
@@ -142,6 +139,13 @@ function validateUploadedFile(file, maxBytes) {
   if (file.size > maxBytes) {
     throw new AppError('Uploaded file exceeds maximum allowed size', 413, 'FILE_TOO_LARGE');
   }
+}
+
+/**
+ * Validates size, name, extension, MIME type, and content signature for an uploaded file.
+ */
+function validateUploadedFile(file, maxBytes) {
+  assertValidFileBuffer(file, maxBytes);
 
   const originalName = sanitizeDisplayName(file.originalname);
   const extension = extractValidatedExtension(originalName);

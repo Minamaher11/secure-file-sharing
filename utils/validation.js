@@ -9,6 +9,8 @@ const {
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_REGEX = /^\d{6}$/;
 const POSITIVE_INT_REGEX = /^\d+$/;
+const EVENT_TYPE_REGEX = /^[A-Z0-9_]{2,64}$/;
+const ALLOWED_LOG_SEVERITIES = new Set(['INFO', 'WARN', 'HIGH']);
 const DESCRIPTION_CONTROL_REGEX = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/;
 const MAX_DESCRIPTION_LENGTH = 500;
 const MAX_SEARCH_TERM_LENGTH = 100;
@@ -131,7 +133,7 @@ function parseOptionalQueryInt(rawValue, { min, max, fieldName }) {
     return undefined;
   }
   const str = typeof rawValue === 'string' ? rawValue.trim() : String(rawValue);
-  if (!/^\d+$/.test(str)) {
+  if (!POSITIVE_INT_REGEX.test(str)) {
     throw new AppError(`${fieldName} must be an integer`, 400, 'VALIDATION_ERROR');
   }
   const parsed = Number(str);
@@ -141,23 +143,56 @@ function parseOptionalQueryInt(rawValue, { min, max, fieldName }) {
   return parsed;
 }
 
+function validateSearchTerm(rawQ) {
+  if (rawQ === undefined) {
+    return;
+  }
+  if (typeof rawQ !== 'string' || rawQ.trim().length > MAX_SEARCH_TERM_LENGTH) {
+    throw new AppError(`q must be at most ${MAX_SEARCH_TERM_LENGTH} characters`, 400, 'VALIDATION_ERROR');
+  }
+}
+
+function validateExtensionFilter(rawExt) {
+  if (rawExt === undefined || rawExt === '') {
+    return;
+  }
+  const ext = normalizeExtension(rawExt);
+  if (!isAllowedExtension(ext)) {
+    throw new AppError('Unsupported file extension filter', 400, 'VALIDATION_ERROR');
+  }
+}
+
+function validateMimeFilter(rawMime) {
+  if (rawMime === undefined || rawMime === '') {
+    return;
+  }
+  const mime = normalizeMimeType(rawMime);
+  if (!mime || mime.length > MAX_SEARCH_TERM_LENGTH) {
+    throw new AppError('Invalid mimeType filter', 400, 'VALIDATION_ERROR');
+  }
+}
+
 function validateFileSearchQuery(query) {
   const safeQuery = query || {};
-  if (safeQuery.q !== undefined) {
-    if (typeof safeQuery.q !== 'string' || safeQuery.q.trim().length > MAX_SEARCH_TERM_LENGTH) {
-      throw new AppError(`q must be at most ${MAX_SEARCH_TERM_LENGTH} characters`, 400, 'VALIDATION_ERROR');
+  validateSearchTerm(safeQuery.q);
+  validateExtensionFilter(safeQuery.extension);
+  validateMimeFilter(safeQuery.mimeType);
+  parseOptionalQueryInt(safeQuery.limit, { min: 1, max: 100, fieldName: 'limit' });
+  parseOptionalQueryInt(safeQuery.offset, { min: 0, fieldName: 'offset' });
+}
+
+function validateSecurityLogQuery(query) {
+  const safeQuery = query || {};
+  if (safeQuery.eventType !== undefined && safeQuery.eventType !== '') {
+    const normalized = String(safeQuery.eventType).trim().toUpperCase();
+    if (!EVENT_TYPE_REGEX.test(normalized)) {
+      throw new AppError('Invalid eventType filter', 400, 'VALIDATION_ERROR');
     }
   }
-  if (safeQuery.extension !== undefined && safeQuery.extension !== '') {
-    const ext = normalizeExtension(safeQuery.extension);
-    if (!isAllowedExtension(ext)) {
-      throw new AppError('Unsupported file extension filter', 400, 'VALIDATION_ERROR');
-    }
-  }
-  if (safeQuery.mimeType !== undefined && safeQuery.mimeType !== '') {
-    const mime = normalizeMimeType(safeQuery.mimeType);
-    if (!mime || mime.length > MAX_SEARCH_TERM_LENGTH) {
-      throw new AppError('Invalid mimeType filter', 400, 'VALIDATION_ERROR');
+  if (safeQuery.severity !== undefined && safeQuery.severity !== '') {
+    const normalized = String(safeQuery.severity).trim().toUpperCase();
+    if (!ALLOWED_LOG_SEVERITIES.has(normalized)) {
+      throw new AppError('Invalid severity filter', 400, 'VALIDATION_ERROR');
     }
   }
   parseOptionalQueryInt(safeQuery.limit, { min: 1, max: 100, fieldName: 'limit' });
@@ -178,4 +213,5 @@ module.exports = {
   validateFileDescription,
   validateUpdateFileInput,
   validateFileSearchQuery,
+  validateSecurityLogQuery,
 };

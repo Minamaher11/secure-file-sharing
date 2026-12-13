@@ -1,6 +1,13 @@
 const AppError = require('../utils/AppError');
 const { buildContentDisposition } = require('../utils/fileSafety');
 const fileService = require('../services/fileService');
+const { extractRequestContext } = require('../services/securityLogService');
+
+function setDownloadHeaders(res, mimeType, originalName) {
+  res.setHeader('Content-Type', mimeType);
+  res.setHeader('Content-Disposition', buildContentDisposition(originalName));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+}
 
 async function upload(req, res) {
   const description = req.body ? req.body.description : undefined;
@@ -8,6 +15,7 @@ async function upload(req, res) {
     file: req.file,
     description,
     actor: req.user,
+    context: extractRequestContext(req),
   });
   res.status(201).json({ file });
 }
@@ -23,18 +31,21 @@ function search(req, res) {
 }
 
 function getById(req, res) {
-  const file = fileService.getFileMetadata(Number(req.params.id), req.user);
+  const file = fileService.getFileMetadata(
+    Number(req.params.id),
+    req.user,
+    extractRequestContext(req)
+  );
   res.status(200).json({ file });
 }
 
 async function download(req, res, next) {
   const { filePath, originalName, mimeType } = await fileService.getFileDownload(
     Number(req.params.id),
-    req.user
+    req.user,
+    extractRequestContext(req)
   );
-  res.setHeader('Content-Type', mimeType);
-  res.setHeader('Content-Disposition', buildContentDisposition(originalName));
-  res.setHeader('X-Content-Type-Options', 'nosniff');
+  setDownloadHeaders(res, mimeType, originalName);
   res.sendFile(filePath, { dotfiles: 'deny' }, (err) => {
     if (err && !res.headersSent) {
       next(new AppError('File download failed', 500, 'DOWNLOAD_ERROR'));
@@ -43,12 +54,17 @@ async function download(req, res, next) {
 }
 
 function update(req, res) {
-  const file = fileService.updateFileMetadata(Number(req.params.id), req.body, req.user);
+  const file = fileService.updateFileMetadata(
+    Number(req.params.id),
+    req.body,
+    req.user,
+    extractRequestContext(req)
+  );
   res.status(200).json({ file });
 }
 
 async function remove(req, res) {
-  await fileService.deleteFile(Number(req.params.id), req.user);
+  await fileService.deleteFile(Number(req.params.id), req.user, extractRequestContext(req));
   res.status(200).json({ message: 'File deleted' });
 }
 

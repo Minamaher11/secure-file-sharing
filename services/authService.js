@@ -16,11 +16,12 @@ const {
 const userRepository = require('../repositories/userRepository');
 const mfaRepository = require('../repositories/mfaRepository');
 const sessionRepository = require('../repositories/sessionRepository');
+const { logSecurityEvent } = require('./securityLogService');
 
 const MAX_MFA_ATTEMPTS = 5;
 const DUMMY_PASSWORD_HASH = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
 
-async function registerUser({ email, password }) {
+async function registerUser({ email, password }, context) {
   const normalizedEmail = normalizeEmail(email);
   const existing = userRepository.findByEmail(normalizedEmail);
   if (existing) {
@@ -28,11 +29,20 @@ async function registerUser({ email, password }) {
   }
 
   const passwordHash = await hashPassword(password);
-  return userRepository.createUser({
+  const user = userRepository.createUser({
     email: normalizedEmail,
     passwordHash,
     role: 'USER',
   });
+  logSecurityEvent({
+    eventType: 'AUTH_REGISTER',
+    severity: 'INFO',
+    actor: user,
+    context,
+    statusCode: 201,
+    details: 'User account registered',
+  });
+  return user;
 }
 
 function createMfaChallengeForUser(userId) {
@@ -50,17 +60,34 @@ function createMfaChallengeForUser(userId) {
   return { challengeId, otp, expiresAt };
 }
 
-async function loginUser({ email, password }) {
+async function loginUser({ email, password }, context) {
   const normalizedEmail = normalizeEmail(email);
   const user = userRepository.findByEmail(normalizedEmail);
   const candidateHash = user ? user.password_hash : DUMMY_PASSWORD_HASH;
   const isValid = await verifyPassword(password, candidateHash);
 
   if (!user || !isValid) {
+    logSecurityEvent({
+      eventType: 'AUTH_LOGIN_FAILED',
+      severity: 'WARN',
+      actor: { id: user ? user.id : null, email: normalizedEmail },
+      context,
+      statusCode: 401,
+      details: 'Invalid login credentials',
+    });
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }
 
   const { challengeId, otp, expiresAt } = createMfaChallengeForUser(user.id);
+  logSecurityEvent({
+    eventType: 'AUTH_LOGIN_SUCCESS',
+    severity: 'INFO',
+    actor: user,
+    context,
+    statusCode: 200,
+    details: 'Password verified; MFA challenge issued',
+  });
+
   const payload = {
     mfaRequired: true,
     challengeId,
@@ -74,7 +101,7 @@ async function loginUser({ email, password }) {
   return payload;
 }
 
-function assertChallengeUsable(challenge, now) {
+function assertChallengeUsable(challenge, now, context) {
   const isInvalid =
     !challenge ||
     challenge.used_at !== null ||
@@ -82,6 +109,14 @@ function assertChallengeUsable(challenge, now) {
     challenge.attempts >= MAX_MFA_ATTEMPTS;
 
   if (isInvalid) {
+    logSecurityEvent({
+      eventType: 'AUTH_MFA_FAILED',
+      severity: 'WARN',
+      actor: challenge ? { id: challenge.user_id } : null,
+      context,
+      statusCode: 401,
+      details: 'Invalid, used, or expired MFA challenge',
+    });
     throw new AppError('Invalid or expired MFA challenge', 401, 'INVALID_MFA');
   }
 }
@@ -109,14 +144,22 @@ function issueSessionForUser(user) {
   };
 }
 
-function verifyMfaChallenge({ challengeId, code }) {
+function verifyMfaChallenge({ challengeId, code }, context) {
   const now = Date.now();
   const challenge = mfaRepository.findById(challengeId.trim());
-  assertChallengeUsable(challenge, now);
+  assertChallengeUsable(challenge, now, context);
 
   const isCodeValid = safeEqualHex(hashToken(code.trim()), challenge.code_hash);
   if (!isCodeValid) {
     mfaRepository.incrementAttempts(challenge.id);
+    logSecurityEvent({
+      eventType: 'AUTH_MFA_FAILED',
+      severity: 'WARN',
+      actor: { id: challenge.user_id },
+      context,
+      statusCode: 401,
+      details: 'Invalid MFA verification code',
+    });
     throw new AppError('Invalid MFA code', 401, 'INVALID_MFA');
   }
 
@@ -126,7 +169,16 @@ function verifyMfaChallenge({ challengeId, code }) {
     throw new AppError('Account not found', 401, 'UNAUTHORIZED');
   }
 
-  return issueSessionForUser(user);
+  const session = issueSessionForUser(user);
+  logSecurityEvent({
+    eventType: 'AUTH_MFA_SUCCESS',
+    severity: 'INFO',
+    actor: user,
+    context,
+    statusCode: 200,
+    details: 'MFA verified and session issued',
+  });
+  return session;
 }
 
 function authenticateToken(rawToken) {
@@ -150,8 +202,16 @@ function authenticateToken(rawToken) {
   };
 }
 
-function logoutSession(tokenHash) {
+function logoutSession(tokenHash, actor, context) {
   sessionRepository.revokeByTokenHash(tokenHash, Date.now());
+  logSecurityEvent({
+    eventType: 'AUTH_LOGOUT',
+    severity: 'INFO',
+    actor,
+    context,
+    statusCode: 200,
+    details: 'Session revoked',
+  });
 }
 
 function listAllUsers() {

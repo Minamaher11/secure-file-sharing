@@ -26,9 +26,16 @@ function markUsed(id, usedAt) {
     .run(usedAt, id);
 }
 
+function deleteExpiredChallenges(now) {
+  return getDb()
+    .prepare('DELETE FROM mfa_challenges WHERE expires_at <= ? OR used_at IS NOT NULL')
+    .run(now);
+}
+
 module.exports = {
   createChallenge,
   findById,
   incrementAttempts,
   markUsed,
+  deleteExpiredChallenges,
 };
