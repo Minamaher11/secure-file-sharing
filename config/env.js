@@ -27,15 +27,17 @@ function parsePositiveInt(rawValue, fallback, name) {
   return parsed;
 }
 
-function resolveDbPath(rawPath) {
-  const target = rawPath || './data/app.db';
+function resolveProjectPath(rawPath, fallback) {
+  const target = rawPath || fallback;
   return path.isAbsolute(target) ? target : path.resolve(PROJECT_ROOT, target);
 }
 
 const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV || 'development',
   port: parsePort(process.env.PORT),
-  dbPath: resolveDbPath(process.env.DB_PATH),
+  dbPath: resolveProjectPath(process.env.DB_PATH, './data/app.db'),
+  uploadDir: resolveProjectPath(process.env.UPLOAD_DIR, './data/uploads'),
+  maxUploadBytes: parsePositiveInt(process.env.MAX_UPLOAD_BYTES, 5 * 1024 * 1024, 'MAX_UPLOAD_BYTES'),
   sessionTtlMinutes: parsePositiveInt(process.env.SESSION_TTL_MINUTES, 30, 'SESSION_TTL_MINUTES'),
   mfaTtlMinutes: parsePositiveInt(process.env.MFA_TTL_MINUTES, 5, 'MFA_TTL_MINUTES'),
   authRateLimitWindowMs: parsePositiveInt(

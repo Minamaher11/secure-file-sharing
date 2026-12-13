@@ -1,5 +1,5 @@
 /**
- * Initializes the Phase 1 SQLite database tables idempotently.
+ * Initializes the Phase 1 and Phase 2 SQLite database tables idempotently.
  */
 function initializeSchema(db) {
   db.exec(`
@@ -28,6 +28,21 @@ function initializeSchema(db) {
       revoked_at INTEGER,
       created_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS files (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      original_name TEXT NOT NULL,
+      stored_name TEXT NOT NULL UNIQUE,
+      mime_type TEXT NOT NULL,
+      extension TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_files_owner_id ON files(owner_id);
   `);
 }
 

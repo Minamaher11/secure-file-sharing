@@ -1,7 +1,17 @@
 const AppError = require('./AppError');
+const {
+  isAllowedExtension,
+  normalizeExtension,
+  normalizeMimeType,
+  sanitizeDisplayName,
+} = require('./fileSafety');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_REGEX = /^\d{6}$/;
+const POSITIVE_INT_REGEX = /^\d+$/;
+const DESCRIPTION_CONTROL_REGEX = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/;
+const MAX_DESCRIPTION_LENGTH = 500;
+const MAX_SEARCH_TERM_LENGTH = 100;
 
 function assertPlainObject(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -71,6 +81,89 @@ function validateMfaInput(body) {
   validateOtpCode(body.code);
 }
 
+function validatePositiveIntId(rawId, fieldName = 'id') {
+  const str = typeof rawId === 'string' ? rawId.trim() : String(rawId || '');
+  if (!POSITIVE_INT_REGEX.test(str)) {
+    throw new AppError(`Invalid ${fieldName}`, 400, 'VALIDATION_ERROR');
+  }
+  const parsed = Number(str);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new AppError(`Invalid ${fieldName}`, 400, 'VALIDATION_ERROR');
+  }
+  return parsed;
+}
+
+function validateFileIdParam(params) {
+  validatePositiveIntId(params && params.id, 'file id');
+}
+
+function validateFileDescription(value) {
+  if (value === undefined || value === null) {
+    return '';
+  }
+  if (typeof value !== 'string') {
+    throw new AppError('description must be a string', 400, 'VALIDATION_ERROR');
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_DESCRIPTION_LENGTH || DESCRIPTION_CONTROL_REGEX.test(trimmed)) {
+    throw new AppError(`description must be at most ${MAX_DESCRIPTION_LENGTH} characters`, 400, 'VALIDATION_ERROR');
+  }
+  return trimmed;
+}
+
+function validateUpdateFileInput(body) {
+  assertPlainObject(body);
+  const hasName = body.originalName !== undefined;
+  const hasDescription = body.description !== undefined;
+  if (!hasName && !hasDescription) {
+    throw new AppError('Provide originalName or description to update', 400, 'VALIDATION_ERROR');
+  }
+  if (hasName) {
+    sanitizeDisplayName(body.originalName);
+  }
+  if (hasDescription) {
+    validateFileDescription(body.description);
+  }
+}
+
+function parseOptionalQueryInt(rawValue, { min, max, fieldName }) {
+  if (rawValue === undefined || rawValue === '') {
+    return undefined;
+  }
+  const str = typeof rawValue === 'string' ? rawValue.trim() : String(rawValue);
+  if (!/^\d+$/.test(str)) {
+    throw new AppError(`${fieldName} must be an integer`, 400, 'VALIDATION_ERROR');
+  }
+  const parsed = Number(str);
+  if (!Number.isSafeInteger(parsed) || parsed < min || (max !== undefined && parsed > max)) {
+    throw new AppError(`Invalid ${fieldName} range`, 400, 'VALIDATION_ERROR');
+  }
+  return parsed;
+}
+
+function validateFileSearchQuery(query) {
+  const safeQuery = query || {};
+  if (safeQuery.q !== undefined) {
+    if (typeof safeQuery.q !== 'string' || safeQuery.q.trim().length > MAX_SEARCH_TERM_LENGTH) {
+      throw new AppError(`q must be at most ${MAX_SEARCH_TERM_LENGTH} characters`, 400, 'VALIDATION_ERROR');
+    }
+  }
+  if (safeQuery.extension !== undefined && safeQuery.extension !== '') {
+    const ext = normalizeExtension(safeQuery.extension);
+    if (!isAllowedExtension(ext)) {
+      throw new AppError('Unsupported file extension filter', 400, 'VALIDATION_ERROR');
+    }
+  }
+  if (safeQuery.mimeType !== undefined && safeQuery.mimeType !== '') {
+    const mime = normalizeMimeType(safeQuery.mimeType);
+    if (!mime || mime.length > MAX_SEARCH_TERM_LENGTH) {
+      throw new AppError('Invalid mimeType filter', 400, 'VALIDATION_ERROR');
+    }
+  }
+  parseOptionalQueryInt(safeQuery.limit, { min: 1, max: 100, fieldName: 'limit' });
+  parseOptionalQueryInt(safeQuery.offset, { min: 0, fieldName: 'offset' });
+}
+
 module.exports = {
   normalizeEmail,
   validateEmail,
@@ -80,4 +173,9 @@ module.exports = {
   validateRegisterInput,
   validateLoginInput,
   validateMfaInput,
+  validatePositiveIntId,
+  validateFileIdParam,
+  validateFileDescription,
+  validateUpdateFileInput,
+  validateFileSearchQuery,
 };
