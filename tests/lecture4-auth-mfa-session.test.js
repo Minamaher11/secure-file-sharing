@@ -11,7 +11,7 @@ describe('Lecture 4 - Authentication, MFA & Session Management', () => {
 
   before(async () => {
     ctx = await startTestContext({
-      AUTH_RATE_LIMIT_MAX: '20',
+      AUTH_RATE_LIMIT_MAX: '30',
       AUTH_RATE_LIMIT_WINDOW_MS: '60000',
     });
   });
@@ -112,9 +112,51 @@ describe('Lecture 4 - Authentication, MFA & Session Management', () => {
     assert.equal(expiredRes.status, 401);
   });
 
+  it('TC-L4-05: rejects common, repeated, and sequential passwords on register while keeping login generic', async () => {
+    const { validatePasswordPolicy } = require('../utils/validation');
+
+    const rejectedRegisterPasswords = [
+      'Password1!',
+      'P@ssw0rd99!',
+      'MyPaaaass9!',
+      'MyPass1234!',
+      'MyQwerPass9!',
+    ];
+
+    for (const badPassword of rejectedRegisterPasswords) {
+      const res = await requestJson(ctx.baseUrl, '/auth/register', {
+        method: 'POST',
+        body: { email: 'policy-check@example.com', password: badPassword },
+      });
+      assert.equal(res.status, 400, `Expected 400 for weak password ${badPassword}`);
+      assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    }
+
+    const extraWeakUnitCases = ['Welcome123!', 'Strong1111!', 'AbcdStrong9!', 'MyPass9876!', 'MyFdsaPass9!'];
+    for (const weak of extraWeakUnitCases) {
+      assert.throws(() => validatePasswordPolicy(weak), { code: 'VALIDATION_ERROR' });
+    }
+    assert.equal(validatePasswordPolicy('Bughunters@1122@'), 'Bughunters@1122@');
+    assert.equal(validatePasswordPolicy('FirstPass9!'), 'FirstPass9!');
+
+    const loginWeakRes = await requestJson(ctx.baseUrl, '/auth/login', {
+      method: 'POST',
+      body: { email: 'strong@example.com', password: 'Password1!' },
+    });
+    assert.equal(loginWeakRes.status, 401);
+    assert.equal(loginWeakRes.body.error.code, 'INVALID_CREDENTIALS');
+
+    const loginShortRes = await requestJson(ctx.baseUrl, '/auth/login', {
+      method: 'POST',
+      body: { email: 'strong@example.com', password: 'short' },
+    });
+    assert.equal(loginShortRes.status, 401);
+    assert.equal(loginShortRes.body.error.code, 'INVALID_CREDENTIALS');
+  });
+
   it('TC-L4-04: enforces authentication rate limiting with 429 and Retry-After header', async () => {
     let rateLimitedRes = null;
-    for (let i = 0; i < 15; i += 1) {
+    for (let i = 0; i < 20; i += 1) {
       const res = await requestJson(ctx.baseUrl, '/auth/login', {
         method: 'POST',
         body: { email: 'strong@example.com', password: 'WrongPassword1!' },

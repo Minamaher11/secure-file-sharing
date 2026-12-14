@@ -14,6 +14,53 @@ const ALLOWED_LOG_SEVERITIES = new Set(['INFO', 'WARN', 'HIGH']);
 const DESCRIPTION_CONTROL_REGEX = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/;
 const MAX_DESCRIPTION_LENGTH = 500;
 const MAX_SEARCH_TERM_LENGTH = 100;
+const REPEATED_CHAR_REGEX = /(.)\1{2,}/i;
+const SEQUENTIAL_RUN_LENGTH = 4;
+const KEYBOARD_ROWS = Object.freeze(['qwertyuiop', 'asdfghjkl', 'zxcvbnm']);
+const COMMON_PASSWORDS = new Set([
+  'password1!',
+  'password123!',
+  'p@ssw0rd1!',
+  'p@ssword1!',
+  'passw0rd1!',
+  'qwerty123!',
+  'welcome123!',
+  'admin1234!',
+  'letmein123!',
+  'changeme1!',
+  'iloveyou1!',
+  'abc123456!',
+]);
+const COMMON_PASSWORD_BASES = new Set([
+  'password',
+  'qwerty',
+  'letmein',
+  'welcome',
+  'admin',
+  'changeme',
+  'iloveyou',
+  'football',
+  'monkey',
+  'dragon',
+  'master',
+  'shadow',
+  'superman',
+  'trustno',
+  'default',
+  'secret',
+  'passcode',
+]);
+const LEET_MAP = Object.freeze({
+  '@': 'a',
+  4: 'a',
+  3: 'e',
+  1: 'i',
+  '!': 'i',
+  0: 'o',
+  $: 's',
+  5: 's',
+  7: 't',
+});
 
 function assertPlainObject(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -33,6 +80,57 @@ function validateEmail(email) {
   return normalized;
 }
 
+function normalizePasswordCore(lowerPassword) {
+  const trimmedCore = lowerPassword.replace(/^[^a-z@$]+|[\d\W_]+$/g, '');
+  return trimmedCore.replace(/[@431!0$57]/g, (ch) => LEET_MAP[ch] || ch);
+}
+
+function isCommonPassword(password) {
+  const lower = password.toLowerCase();
+  return COMMON_PASSWORDS.has(lower) || COMMON_PASSWORD_BASES.has(normalizePasswordCore(lower));
+}
+
+function hasRepeatedChars(password) {
+  return REPEATED_CHAR_REGEX.test(password);
+}
+
+function isAlphanumericStep(prevCode, currCode, step) {
+  const isDigitPair = prevCode >= 48 && prevCode <= 57 && currCode >= 48 && currCode <= 57;
+  const isLetterPair = prevCode >= 97 && prevCode <= 122 && currCode >= 97 && currCode <= 122;
+  return (isDigitPair || isLetterPair) && currCode - prevCode === step;
+}
+
+function hasAlphanumericSequence(lowerPassword) {
+  let ascRun = 1;
+  let descRun = 1;
+  for (let i = 1; i < lowerPassword.length; i += 1) {
+    const prev = lowerPassword.charCodeAt(i - 1);
+    const curr = lowerPassword.charCodeAt(i);
+    ascRun = isAlphanumericStep(prev, curr, 1) ? ascRun + 1 : 1;
+    descRun = isAlphanumericStep(prev, curr, -1) ? descRun + 1 : 1;
+    if (ascRun >= SEQUENTIAL_RUN_LENGTH || descRun >= SEQUENTIAL_RUN_LENGTH) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasKeyboardSequence(lowerPassword) {
+  for (let i = 0; i <= lowerPassword.length - SEQUENTIAL_RUN_LENGTH; i += 1) {
+    const slice = lowerPassword.slice(i, i + SEQUENTIAL_RUN_LENGTH);
+    const reversed = slice.split('').reverse().join('');
+    if (KEYBOARD_ROWS.some((row) => row.includes(slice) || row.includes(reversed))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasSequentialChars(password) {
+  const lower = password.toLowerCase();
+  return hasAlphanumericSequence(lower) || hasKeyboardSequence(lower);
+}
+
 function validatePasswordPolicy(password) {
   if (typeof password !== 'string' || password.length < 10 || password.length > 128) {
     throw new AppError('Password must be between 10 and 128 characters', 400, 'VALIDATION_ERROR');
@@ -44,6 +142,16 @@ function validatePasswordPolicy(password) {
   if (!hasUpper || !hasLower || !hasDigit || !hasSpecial) {
     throw new AppError(
       'Password must include uppercase, lowercase, number, and special character',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+  if (isCommonPassword(password)) {
+    throw new AppError('Password is too common; choose a more unique password', 400, 'VALIDATION_ERROR');
+  }
+  if (hasRepeatedChars(password) || hasSequentialChars(password)) {
+    throw new AppError(
+      'Password must not contain repeated or sequential character patterns',
       400,
       'VALIDATION_ERROR'
     );
