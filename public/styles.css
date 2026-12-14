@@ -74,38 +74,6 @@ body {
   padding: 0 1rem 2rem;
 }
 
-.stepper {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
-  list-style: none;
-  margin: 0 0 1rem;
-  padding: 0;
-}
-
-.step-item {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.5rem 0.75rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--muted);
-  text-align: center;
-}
-
-.step-item.step-active {
-  border-color: var(--primary);
-  color: var(--primary);
-  background: #eff6ff;
-}
-
-.step-item.step-done {
-  border-color: #a7f3d0;
-  color: var(--ok-text);
-  background: var(--ok-bg);
-}
-
 .grid-2 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -186,6 +154,26 @@ select {
   border: 1px solid var(--border);
   background: #ffffff;
   color: var(--text);
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.password-field {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.password-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.password-toggle {
+  min-width: 4.5rem;
 }
 
 button {

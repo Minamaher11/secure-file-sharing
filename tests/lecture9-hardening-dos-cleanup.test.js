@@ -165,5 +165,18 @@ describe('Lecture 9 - Web Hardening, Headers, DoS Resilience & Cleanup', () => {
     assert.ok(html.includes('id="backToAuthBtn"'));
     assert.ok(html.includes('id="clearUploadBtn"'));
     assert.match(html, /id="uploadFileInput"[^>]*\bmultiple\b/);
+    assertStreamlinedAuthUi(html);
   });
 });
+
+function assertStreamlinedAuthUi(html) {
+  const clientJs = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
+  assert.ok(!html.includes('id="authStepper"'), 'stepper bar must be removed');
+  assert.ok(!html.includes('id="mfaChallengeId"'), 'challenge ID must not be a visible input');
+  assert.match(html, /id="regPassword"[^>]*autocomplete="new-password"/);
+  assert.match(html, /id="loginPassword"[^>]*autocomplete="current-password"/);
+  assert.match(html, /<button type="button"[^>]*data-password-target="regPassword"[^>]*>Show<\/button>/);
+  assert.match(html, /<button type="button"[^>]*data-password-target="loginPassword"[^>]*>Show<\/button>/);
+  assert.match(clientJs, /challengeId: pendingMfaChallengeId/);
+  assert.ok(!clientJs.includes("byId('mfaChallengeId')"));
+}

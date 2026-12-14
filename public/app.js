@@ -25,6 +25,7 @@ const ALLOWED_EXT_SUMMARY = Array.from(ALLOWED_EXTENSIONS).join(', ');
 const STAGES = Object.freeze({ AUTH: 'auth', MFA: 'mfa', DASHBOARD: 'dashboard' });
 
 let currentUser = null;
+let pendingMfaChallengeId = '';
 
 function byId(id) {
   return document.getElementById(id);
@@ -149,12 +150,22 @@ function validateLoginFields(email, password) {
   return !emailErr && !passwordErr;
 }
 
-function validateMfaFields(challengeId, code) {
-  const challengeErr = challengeId ? '' : 'Challenge ID is required. Return to Login to request a new code.';
+function validateMfaCode(code) {
   const codeErr = OTP_REGEX.test(code) ? '' : 'Enter the exact 6-digit numeric OTP code.';
-  setFieldError('mfaChallengeError', challengeErr);
   setFieldError('mfaCodeError', codeErr);
-  return !challengeErr && !codeErr;
+  return !codeErr;
+}
+
+function isMfaSubmissionReady(code) {
+  if (!pendingMfaChallengeId) {
+    showStatus('MFA session missing. Return to Login to request a new code.', true);
+    return false;
+  }
+  if (!validateMfaCode(code)) {
+    showStatus('Fix the highlighted MFA field before verifying.', true);
+    return false;
+  }
+  return true;
 }
 
 function getFileExtension(fileName) {
@@ -166,17 +177,38 @@ function isAllowedClientFile(fileName) {
   return ALLOWED_EXTENSIONS.has(getFileExtension(fileName));
 }
 
-function updateStepper(stage) {
-  const steps = [
-    { el: byId('step1Indicator'), active: stage === STAGES.AUTH, done: stage !== STAGES.AUTH },
-    { el: byId('step2Indicator'), active: stage === STAGES.MFA, done: stage === STAGES.DASHBOARD },
-    { el: byId('step3Indicator'), active: stage === STAGES.DASHBOARD, done: false },
-  ];
-  for (const step of steps) {
-    step.el.className = 'step-item';
-    if (step.active) step.el.classList.add('step-active');
-    if (step.done) step.el.classList.add('step-done');
+function setPasswordVisibility(toggleBtn, shouldShow) {
+  byId(toggleBtn.dataset.passwordTarget).type = shouldShow ? 'text' : 'password';
+  toggleBtn.textContent = shouldShow ? 'Hide' : 'Show';
+  toggleBtn.setAttribute('aria-pressed', String(shouldShow));
+  toggleBtn.setAttribute('aria-label', shouldShow ? 'Hide password' : 'Show password');
+}
+
+function getPasswordToggles() {
+  return document.querySelectorAll('.password-toggle');
+}
+
+function handlePasswordToggle(event) {
+  const toggleBtn = event.currentTarget;
+  setPasswordVisibility(toggleBtn, toggleBtn.getAttribute('aria-pressed') !== 'true');
+}
+
+function bindPasswordToggles() {
+  for (const toggleBtn of getPasswordToggles()) {
+    toggleBtn.addEventListener('click', handlePasswordToggle);
   }
+}
+
+function resetPasswordToggles() {
+  for (const toggleBtn of getPasswordToggles()) {
+    setPasswordVisibility(toggleBtn, false);
+  }
+}
+
+function resetAuthForm(formId, errorIds) {
+  byId(formId).reset();
+  clearFieldErrors(errorIds);
+  resetPasswordToggles();
 }
 
 function setStage(stage) {
@@ -188,7 +220,6 @@ function setStage(stage) {
   toggleHidden(byId('stageDashboard'), !isAuthed);
   toggleHidden(byId('sessionBar'), !isAuthed);
   toggleHidden(byId('adminDashboard'), !isAdmin);
-  updateStepper(isAuthed ? STAGES.DASHBOARD : stage);
 
   if (isAuthed) {
     byId('userBadge').textContent = `${currentUser.email} (${currentUser.role})`;
@@ -196,11 +227,12 @@ function setStage(stage) {
 }
 
 function clearMfaState() {
+  pendingMfaChallengeId = '';
   byId('mfaForm').reset();
   byId('mfaAccountNotice').textContent = '';
   byId('devOtpHint').textContent = '';
   toggleHidden(byId('devOtpHint'), true);
-  clearFieldErrors(['mfaChallengeError', 'mfaCodeError']);
+  setFieldError('mfaCodeError', '');
 }
 
 function clearUploadState() {
@@ -217,6 +249,7 @@ function clearUploadState() {
 function resetToLoggedOut(message = '') {
   setToken('');
   currentUser = null;
+  resetPasswordToggles();
   clearMfaState();
   clearUploadState();
   toggleHidden(byId('editFileForm'), true);
@@ -478,8 +511,7 @@ async function handleRegister(event) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
-    byId('registerForm').reset();
-    clearFieldErrors(['regEmailError', 'regPasswordError']);
+    resetAuthForm('registerForm', ['regEmailError', 'regPasswordError']);
     byId('loginEmail').value = email;
     showStatus('Account created. Sign in with your email and password to receive an MFA code.');
   } catch (err) {
@@ -489,7 +521,7 @@ async function handleRegister(event) {
 
 function enterMfaStage(email, challengeData) {
   clearMfaState();
-  byId('mfaChallengeId').value = challengeData.challengeId;
+  pendingMfaChallengeId = challengeData.challengeId || '';
   byId('mfaAccountNotice').textContent = `MFA challenge issued for ${email}. Enter the 6-digit code to finish signing in.`;
   const hint = byId('devOtpHint');
   if (challengeData.devOtp) {
@@ -514,10 +546,9 @@ async function handleLogin(event) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
-    byId('loginForm').reset();
-    clearFieldErrors(['loginEmailError', 'loginPasswordError']);
+    resetAuthForm('loginForm', ['loginEmailError', 'loginPasswordError']);
     enterMfaStage(email, data);
-    showStatus('Password verified. Complete Stage 2 MFA verification.');
+    showStatus('Password verified. Enter your MFA code to finish signing in.');
   } catch (err) {
     showStatus(err.message, true);
   }
@@ -531,17 +562,15 @@ function handleBackToAuth() {
 
 async function handleVerifyMfa(event) {
   event.preventDefault();
-  const challengeId = byId('mfaChallengeId').value.trim();
   const code = byId('mfaCode').value.trim();
-  if (!validateMfaFields(challengeId, code)) {
-    showStatus('Fix the highlighted MFA fields before verifying.', true);
+  if (!isMfaSubmissionReady(code)) {
     return;
   }
   try {
     const data = await apiRequest('/auth/mfa/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ challengeId, code }),
+      body: JSON.stringify({ challengeId: pendingMfaChallengeId, code }),
     });
     setToken(data.token);
     currentUser = data.user;
@@ -749,6 +778,7 @@ async function handleDelete(fileId) {
 }
 
 function bindEvents() {
+  bindPasswordToggles();
   byId('registerForm').addEventListener('submit', handleRegister);
   byId('loginForm').addEventListener('submit', handleLogin);
   byId('mfaForm').addEventListener('submit', handleVerifyMfa);

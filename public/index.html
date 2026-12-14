@@ -17,12 +17,6 @@
   </header>
 
   <main class="container">
-    <ol id="authStepper" class="stepper" aria-label="Authentication steps">
-      <li id="step1Indicator" class="step-item step-active">1. Register / Login</li>
-      <li id="step2Indicator" class="step-item">2. MFA Verification</li>
-      <li id="step3Indicator" class="step-item">3. Dashboard</li>
-    </ol>
-
     <div id="statusMessage" class="status hidden" role="status" aria-live="polite"></div>
 
     <section id="stageAuth" class="grid-2" aria-label="Stage 1: Register and Login">
@@ -31,7 +25,13 @@
         <form id="registerForm" novalidate>
           <label>Email <input id="regEmail" type="email" required autocomplete="email"></label>
           <p id="regEmailError" class="field-error hidden" role="alert"></p>
-          <label>Password <input id="regPassword" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label>
+          <div class="field-group">
+            <label for="regPassword">Password</label>
+            <div class="password-field">
+              <input id="regPassword" type="password" required minlength="10" maxlength="128" autocomplete="new-password">
+              <button type="button" class="btn-secondary password-toggle" data-password-target="regPassword" aria-pressed="false" aria-label="Show password">Show</button>
+            </div>
+          </div>
           <p class="helper-text">10–128 chars with uppercase, lowercase, number, special character, and no repeated or sequential patterns.</p>
           <p id="regPasswordError" class="field-error hidden" role="alert"></p>
           <button type="submit">Create Account</button>
@@ -43,7 +43,13 @@
         <form id="loginForm" novalidate>
           <label>Email <input id="loginEmail" type="email" required autocomplete="email"></label>
           <p id="loginEmailError" class="field-error hidden" role="alert"></p>
-          <label>Password <input id="loginPassword" type="password" required autocomplete="current-password"></label>
+          <div class="field-group">
+            <label for="loginPassword">Password</label>
+            <div class="password-field">
+              <input id="loginPassword" type="password" required autocomplete="current-password">
+              <button type="button" class="btn-secondary password-toggle" data-password-target="loginPassword" aria-pressed="false" aria-label="Show password">Show</button>
+            </div>
+          </div>
           <p id="loginPasswordError" class="field-error hidden" role="alert"></p>
           <button type="submit">Continue to MFA</button>
         </form>
@@ -56,8 +62,6 @@
         <p id="mfaAccountNotice" class="helper-text"></p>
         <p id="devOtpHint" class="hint hidden"></p>
         <form id="mfaForm" novalidate>
-          <label>Challenge ID <input id="mfaChallengeId" type="text" required autocomplete="off"></label>
-          <p id="mfaChallengeError" class="field-error hidden" role="alert"></p>
           <label>6-Digit OTP Code <input id="mfaCode" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="123456"></label>
           <p id="mfaCodeError" class="field-error hidden" role="alert"></p>
           <div class="button-row">
