@@ -71,6 +71,7 @@ describe('Lecture 9 - Web Hardening, Headers, DoS Resilience & Cleanup', () => {
     const clientJs = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'app.js'), 'utf8');
     assert.ok(!clientJs.includes('innerHTML'));
     assert.ok(!clientJs.includes('outerHTML'));
+    assert.ok(!clientJs.includes('insertAdjacentHTML'));
     assert.ok(!clientJs.includes('document.write'));
   });
 
@@ -150,5 +151,19 @@ describe('Lecture 9 - Web Hardening, Headers, DoS Resilience & Cleanup', () => {
     assert.equal(expiredSession, undefined);
     assert.equal(expiredMfa, undefined);
     assert.equal(oldLog, undefined);
+  });
+
+  it('TC-L9-05: serves CSP-safe 3-stage dashboard HTML without inline scripts, styles, or handlers', async () => {
+    const html = fs.readFileSync(path.join(PROJECT_ROOT, 'public', 'index.html'), 'utf8');
+    assert.ok(!/<script(?![^>]*\bsrc=)/i.test(html), 'must not contain inline <script>');
+    assert.ok(!/<style[\s>]/i.test(html), 'must not contain inline <style>');
+    assert.ok(!/\sstyle\s*=/i.test(html), 'must not contain inline style attributes');
+    assert.ok(!/\son[a-z]+\s*=/i.test(html), 'must not contain inline event handlers');
+    assert.ok(html.includes('id="stageAuth"'));
+    assert.ok(html.includes('id="stageMfa"'));
+    assert.ok(html.includes('id="stageDashboard"'));
+    assert.ok(html.includes('id="backToAuthBtn"'));
+    assert.ok(html.includes('id="clearUploadBtn"'));
+    assert.match(html, /id="uploadFileInput"[^>]*\bmultiple\b/);
   });
 });

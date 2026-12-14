@@ -10,154 +10,199 @@
   <header class="topbar">
     <h1>Secure File-Sharing Platform</h1>
     <div id="sessionBar" class="session-bar hidden">
+      <span id="sessionState" class="session-pill">Active Session</span>
       <span id="userBadge" class="badge"></span>
       <button id="logoutBtn" type="button" class="btn-secondary">Logout</button>
     </div>
   </header>
 
   <main class="container">
+    <ol id="authStepper" class="stepper" aria-label="Authentication steps">
+      <li id="step1Indicator" class="step-item step-active">1. Register / Login</li>
+      <li id="step2Indicator" class="step-item">2. MFA Verification</li>
+      <li id="step3Indicator" class="step-item">3. Dashboard</li>
+    </ol>
+
     <div id="statusMessage" class="status hidden" role="status" aria-live="polite"></div>
 
-    <section id="authSection" class="grid-3">
+    <section id="stageAuth" class="grid-2" aria-label="Stage 1: Register and Login">
       <article class="card">
         <h2>Register</h2>
-        <form id="registerForm">
+        <form id="registerForm" novalidate>
           <label>Email <input id="regEmail" type="email" required autocomplete="email"></label>
-          <label>Password <input id="regPassword" type="password" required minlength="10" autocomplete="new-password"></label>
+          <p id="regEmailError" class="field-error hidden" role="alert"></p>
+          <label>Password <input id="regPassword" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label>
+          <p class="helper-text">10–128 chars with uppercase, lowercase, number, special character, and no repeated or sequential patterns.</p>
+          <p id="regPasswordError" class="field-error hidden" role="alert"></p>
           <button type="submit">Create Account</button>
         </form>
       </article>
 
       <article class="card">
         <h2>Login</h2>
-        <form id="loginForm">
+        <form id="loginForm" novalidate>
           <label>Email <input id="loginEmail" type="email" required autocomplete="email"></label>
+          <p id="loginEmailError" class="field-error hidden" role="alert"></p>
           <label>Password <input id="loginPassword" type="password" required autocomplete="current-password"></label>
-          <button type="submit">Request MFA Code</button>
+          <p id="loginPasswordError" class="field-error hidden" role="alert"></p>
+          <button type="submit">Continue to MFA</button>
         </form>
+      </article>
+    </section>
+
+    <section id="stageMfa" class="stage-narrow hidden" aria-label="Stage 2: MFA Verification">
+      <article class="card">
+        <h2>Verify MFA Code</h2>
+        <p id="mfaAccountNotice" class="helper-text"></p>
         <p id="devOtpHint" class="hint hidden"></p>
-      </article>
-
-      <article class="card">
-        <h2>Verify MFA</h2>
-        <form id="mfaForm">
-          <label>Challenge ID <input id="mfaChallengeId" type="text" required></label>
-          <label>6-Digit Code <input id="mfaCode" type="text" required pattern="[0-9]{6}" maxlength="6"></label>
-          <button type="submit">Sign In</button>
+        <form id="mfaForm" novalidate>
+          <label>Challenge ID <input id="mfaChallengeId" type="text" required autocomplete="off"></label>
+          <p id="mfaChallengeError" class="field-error hidden" role="alert"></p>
+          <label>6-Digit OTP Code <input id="mfaCode" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="123456"></label>
+          <p id="mfaCodeError" class="field-error hidden" role="alert"></p>
+          <div class="button-row">
+            <button type="submit">Verify &amp; Sign In</button>
+            <button id="backToAuthBtn" type="button" class="btn-secondary">Back to Login</button>
+          </div>
         </form>
       </article>
     </section>
 
-    <section id="userDashboard" class="hidden">
-      <article class="card">
-        <h2>Upload File</h2>
-        <form id="uploadForm" class="inline-form">
-          <input id="uploadFileInput" type="file" required>
-          <input id="uploadDescInput" type="text" maxlength="500" placeholder="Optional description (encrypted at rest)">
-          <button type="submit">Upload</button>
-        </form>
-      </article>
-
-      <article class="card">
-        <div class="card-header">
-          <h2>Files</h2>
-          <form id="searchForm" class="inline-form">
-            <input id="searchQueryInput" type="text" maxlength="100" placeholder="Search name or description">
-            <select id="searchExtSelect">
-              <option value="">All types</option>
-              <option value=".txt">.txt</option>
-              <option value=".csv">.csv</option>
-              <option value=".json">.json</option>
-              <option value=".pdf">.pdf</option>
-              <option value=".png">.png</option>
-              <option value=".jpg">.jpg</option>
-              <option value=".jpeg">.jpeg</option>
-            </select>
-            <button type="submit">Search</button>
-            <button id="resetSearchBtn" type="button" class="btn-secondary">Reset</button>
+    <section id="stageDashboard" class="hidden" aria-label="Stage 3: User and Admin Dashboard">
+      <div id="userDashboard">
+        <article class="card">
+          <h2>Upload Files</h2>
+          <p class="helper-text">Allowed extensions: .txt, .csv, .json, .pdf, .png, .jpg, .jpeg, .docx, .xlsx, .pptx, .webp, .gif, .mp3, .wav, .mp4. Multiple files upload sequentially.</p>
+          <form id="uploadForm" class="inline-form" novalidate>
+            <input id="uploadFileInput" type="file" multiple accept=".txt,.csv,.json,.pdf,.png,.jpg,.jpeg,.docx,.xlsx,.pptx,.webp,.gif,.mp3,.wav,.mp4" aria-label="Select files to upload">
+            <input id="uploadDescInput" type="text" maxlength="500" placeholder="Optional description (encrypted at rest)">
+            <button id="uploadSubmitBtn" type="submit">Upload</button>
+            <button id="clearUploadBtn" type="button" class="btn-secondary">Clear</button>
           </form>
-        </div>
+          <p id="uploadValidationError" class="field-error hidden" role="alert"></p>
+          <ul id="selectedFilesList" class="upload-list hidden" aria-live="polite"></ul>
+          <ul id="uploadResultsList" class="upload-list hidden" aria-live="polite"></ul>
+        </article>
 
-        <form id="editFileForm" class="edit-bar hidden">
-          <input id="editFileId" type="hidden">
-          <label>Name <input id="editFileName" type="text" required maxlength="150"></label>
-          <label>Description <input id="editFileDesc" type="text" maxlength="500"></label>
-          <button type="submit">Save</button>
-          <button id="cancelEditBtn" type="button" class="btn-secondary">Cancel</button>
-        </form>
+        <article class="card">
+          <div class="card-header">
+            <div class="title-group">
+              <h2>Files</h2>
+              <span id="filesMeta" class="meta-pill"></span>
+            </div>
+            <form id="searchForm" class="inline-form">
+              <input id="searchQueryInput" type="text" maxlength="100" placeholder="Search name or description">
+              <select id="searchExtSelect" aria-label="Filter by extension">
+                <option value="">All types</option>
+                <option value=".txt">.txt</option>
+                <option value=".csv">.csv</option>
+                <option value=".json">.json</option>
+                <option value=".pdf">.pdf</option>
+                <option value=".png">.png</option>
+                <option value=".jpg">.jpg</option>
+                <option value=".jpeg">.jpeg</option>
+                <option value=".docx">.docx</option>
+                <option value=".xlsx">.xlsx</option>
+                <option value=".pptx">.pptx</option>
+                <option value=".webp">.webp</option>
+                <option value=".gif">.gif</option>
+                <option value=".mp3">.mp3</option>
+                <option value=".wav">.wav</option>
+                <option value=".mp4">.mp4</option>
+              </select>
+              <button type="submit">Search</button>
+              <button id="resetSearchBtn" type="button" class="btn-secondary">Reset</button>
+            </form>
+          </div>
 
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Owner</th>
-                <th>Filename</th>
-                <th>Type</th>
-                <th>Size</th>
-                <th>Description</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="filesTableBody"></tbody>
-          </table>
-        </div>
-      </article>
-    </section>
-
-    <section id="adminDashboard" class="hidden">
-      <article class="card">
-        <div class="card-header">
-          <h2>Admin: Registered Users</h2>
-          <button id="refreshUsersBtn" type="button" class="btn-secondary">Refresh Users</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Created At</th>
-              </tr>
-            </thead>
-            <tbody id="usersTableBody"></tbody>
-          </table>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="card-header">
-          <h2>Admin: Security Audit Logs</h2>
-          <form id="logFilterForm" class="inline-form">
-            <input id="logEventInput" type="text" maxlength="64" placeholder="Event (e.g. FILE_UPLOAD)">
-            <select id="logSeveritySelect">
-              <option value="">All severities</option>
-              <option value="INFO">INFO</option>
-              <option value="WARN">WARN</option>
-              <option value="HIGH">HIGH</option>
-            </select>
-            <button type="submit">Filter</button>
+          <form id="editFileForm" class="edit-bar hidden" novalidate>
+            <input id="editFileId" type="hidden">
+            <label>Name <input id="editFileName" type="text" required maxlength="150"></label>
+            <label>Description <input id="editFileDesc" type="text" maxlength="500"></label>
+            <button type="submit">Save</button>
+            <button id="cancelEditBtn" type="button" class="btn-secondary">Cancel</button>
           </form>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Severity</th>
-                <th>Event</th>
-                <th>Actor</th>
-                <th>IP</th>
-                <th>Route</th>
-                <th>Status</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody id="logsTableBody"></tbody>
-          </table>
-        </div>
-      </article>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Owner</th>
+                  <th>Filename</th>
+                  <th>Type</th>
+                  <th>Size</th>
+                  <th>Description</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="filesTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+
+      <div id="adminDashboard" class="hidden">
+        <article class="card">
+          <div class="card-header">
+            <div class="title-group">
+              <h2>Admin: Registered Users</h2>
+              <span id="usersMeta" class="meta-pill"></span>
+            </div>
+            <button id="refreshUsersBtn" type="button" class="btn-secondary">Refresh Users</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Created At</th>
+                </tr>
+              </thead>
+              <tbody id="usersTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <div class="title-group">
+              <h2>Admin: Security Audit Logs</h2>
+              <span id="logsMeta" class="meta-pill"></span>
+            </div>
+            <form id="logFilterForm" class="inline-form">
+              <input id="logEventInput" type="text" maxlength="64" placeholder="Event (e.g. FILE_UPLOAD)">
+              <select id="logSeveritySelect" aria-label="Filter by severity">
+                <option value="">All severities</option>
+                <option value="INFO">INFO</option>
+                <option value="WARN">WARN</option>
+                <option value="HIGH">HIGH</option>
+              </select>
+              <button type="submit">Filter</button>
+              <button id="resetLogFilterBtn" type="button" class="btn-secondary">Reset</button>
+            </form>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Severity</th>
+                  <th>Event</th>
+                  <th>Actor</th>
+                  <th>IP</th>
+                  <th>Route</th>
+                  <th>Status</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
     </section>
   </main>
 

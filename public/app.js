@@ -1,4 +1,29 @@
 const TOKEN_KEY = 'sfs_session_token';
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const OTP_REGEX = /^\d{6}$/;
+const REPEATED_CHAR_REGEX = /(.)\1{2,}/i;
+const SEQUENTIAL_RUN_LENGTH = 4;
+const KEYBOARD_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+const ALLOWED_EXTENSIONS = new Set([
+  '.txt',
+  '.csv',
+  '.json',
+  '.pdf',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.docx',
+  '.xlsx',
+  '.pptx',
+  '.webp',
+  '.gif',
+  '.mp3',
+  '.wav',
+  '.mp4',
+]);
+const ALLOWED_EXT_SUMMARY = Array.from(ALLOWED_EXTENSIONS).join(', ');
+const STAGES = Object.freeze({ AUTH: 'auth', MFA: 'mfa', DASHBOARD: 'dashboard' });
+
 let currentUser = null;
 
 function byId(id) {
@@ -17,6 +42,10 @@ function setToken(token) {
   }
 }
 
+function toggleHidden(el, shouldHide) {
+  el.classList.toggle('hidden', shouldHide);
+}
+
 function showStatus(message, isError = false) {
   const el = byId('statusMessage');
   el.textContent = message;
@@ -29,8 +58,172 @@ function clearStatus() {
   el.className = 'status hidden';
 }
 
-function toggleHidden(el, shouldHide) {
-  el.classList.toggle('hidden', shouldHide);
+function setFieldError(id, message) {
+  const el = byId(id);
+  el.textContent = message;
+  toggleHidden(el, !message);
+}
+
+function clearFieldErrors(ids) {
+  for (const id of ids) {
+    setFieldError(id, '');
+  }
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function isAlphanumericStep(prev, curr, step) {
+  const isDigits = prev >= 48 && prev <= 57 && curr >= 48 && curr <= 57;
+  const isLetters = prev >= 97 && prev <= 122 && curr >= 97 && curr <= 122;
+  return (isDigits || isLetters) && curr - prev === step;
+}
+
+function hasAlphanumericSequence(lower) {
+  let asc = 1;
+  let desc = 1;
+  for (let i = 1; i < lower.length; i += 1) {
+    const prev = lower.charCodeAt(i - 1);
+    const curr = lower.charCodeAt(i);
+    asc = isAlphanumericStep(prev, curr, 1) ? asc + 1 : 1;
+    desc = isAlphanumericStep(prev, curr, -1) ? desc + 1 : 1;
+    if (asc >= SEQUENTIAL_RUN_LENGTH || desc >= SEQUENTIAL_RUN_LENGTH) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasKeyboardSequence(lower) {
+  for (let i = 0; i <= lower.length - SEQUENTIAL_RUN_LENGTH; i += 1) {
+    const slice = lower.slice(i, i + SEQUENTIAL_RUN_LENGTH);
+    const reversed = slice.split('').reverse().join('');
+    if (KEYBOARD_ROWS.some((row) => row.includes(slice) || row.includes(reversed))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function validateEmailValue(email) {
+  if (!email) return 'Email is required.';
+  if (email.length > 254 || !EMAIL_REGEX.test(email)) return 'Enter a valid email address.';
+  return '';
+}
+
+function validateRegisterPasswordValue(password) {
+  if (!password || password.length < 10 || password.length > 128) {
+    return 'Password must be between 10 and 128 characters.';
+  }
+  const hasAllClasses =
+    /[A-Z]/.test(password) &&
+    /[a-z]/.test(password) &&
+    /\d/.test(password) &&
+    /[^A-Za-z0-9]/.test(password);
+  if (!hasAllClasses) {
+    return 'Include uppercase, lowercase, number, and special character.';
+  }
+  const lower = password.toLowerCase();
+  if (REPEATED_CHAR_REGEX.test(password) || hasAlphanumericSequence(lower) || hasKeyboardSequence(lower)) {
+    return 'Avoid repeated (e.g. aaa) or sequential (e.g. 1234, qwerty) patterns.';
+  }
+  return '';
+}
+
+function validateRegisterFields(email, password) {
+  const emailErr = validateEmailValue(email);
+  const passwordErr = validateRegisterPasswordValue(password);
+  setFieldError('regEmailError', emailErr);
+  setFieldError('regPasswordError', passwordErr);
+  return !emailErr && !passwordErr;
+}
+
+function validateLoginFields(email, password) {
+  const emailErr = validateEmailValue(email);
+  const passwordErr = password.trim() ? '' : 'Password is required.';
+  setFieldError('loginEmailError', emailErr);
+  setFieldError('loginPasswordError', passwordErr);
+  return !emailErr && !passwordErr;
+}
+
+function validateMfaFields(challengeId, code) {
+  const challengeErr = challengeId ? '' : 'Challenge ID is required. Return to Login to request a new code.';
+  const codeErr = OTP_REGEX.test(code) ? '' : 'Enter the exact 6-digit numeric OTP code.';
+  setFieldError('mfaChallengeError', challengeErr);
+  setFieldError('mfaCodeError', codeErr);
+  return !challengeErr && !codeErr;
+}
+
+function getFileExtension(fileName) {
+  const dotIndex = fileName.lastIndexOf('.');
+  return dotIndex > 0 ? fileName.slice(dotIndex).toLowerCase() : '';
+}
+
+function isAllowedClientFile(fileName) {
+  return ALLOWED_EXTENSIONS.has(getFileExtension(fileName));
+}
+
+function updateStepper(stage) {
+  const steps = [
+    { el: byId('step1Indicator'), active: stage === STAGES.AUTH, done: stage !== STAGES.AUTH },
+    { el: byId('step2Indicator'), active: stage === STAGES.MFA, done: stage === STAGES.DASHBOARD },
+    { el: byId('step3Indicator'), active: stage === STAGES.DASHBOARD, done: false },
+  ];
+  for (const step of steps) {
+    step.el.className = 'step-item';
+    if (step.active) step.el.classList.add('step-active');
+    if (step.done) step.el.classList.add('step-done');
+  }
+}
+
+function setStage(stage) {
+  const isAuthed = stage === STAGES.DASHBOARD && Boolean(currentUser);
+  const isAdmin = isAuthed && currentUser.role === 'ADMIN';
+
+  toggleHidden(byId('stageAuth'), stage !== STAGES.AUTH);
+  toggleHidden(byId('stageMfa'), stage !== STAGES.MFA);
+  toggleHidden(byId('stageDashboard'), !isAuthed);
+  toggleHidden(byId('sessionBar'), !isAuthed);
+  toggleHidden(byId('adminDashboard'), !isAdmin);
+  updateStepper(isAuthed ? STAGES.DASHBOARD : stage);
+
+  if (isAuthed) {
+    byId('userBadge').textContent = `${currentUser.email} (${currentUser.role})`;
+  }
+}
+
+function clearMfaState() {
+  byId('mfaForm').reset();
+  byId('mfaAccountNotice').textContent = '';
+  byId('devOtpHint').textContent = '';
+  toggleHidden(byId('devOtpHint'), true);
+  clearFieldErrors(['mfaChallengeError', 'mfaCodeError']);
+}
+
+function clearUploadState() {
+  byId('uploadForm').reset();
+  setFieldError('uploadValidationError', '');
+  const selected = byId('selectedFilesList');
+  const results = byId('uploadResultsList');
+  selected.textContent = '';
+  results.textContent = '';
+  toggleHidden(selected, true);
+  toggleHidden(results, true);
+}
+
+function resetToLoggedOut(message = '') {
+  setToken('');
+  currentUser = null;
+  clearMfaState();
+  clearUploadState();
+  toggleHidden(byId('editFileForm'), true);
+  setStage(STAGES.AUTH);
+  if (message) {
+    showStatus(message, true);
+  }
 }
 
 function buildAuthHeaders(extra = {}) {
@@ -50,21 +243,22 @@ async function parseErrorMessage(response) {
   return `Request failed (${response.status})`;
 }
 
+function handleUnauthorized(response) {
+  if (response.status === 401 && getToken()) {
+    resetToLoggedOut('Session expired. Please sign in again.');
+    throw new Error('Session expired');
+  }
+}
+
 async function apiRequest(url, options = {}) {
   const response = await fetch(url, {
     ...options,
     headers: buildAuthHeaders(options.headers || {}),
   });
-
-  if (response.status === 401 && getToken()) {
-    resetToLoggedOut('Session expired. Please sign in again.');
-    throw new Error('Session expired');
-  }
-
+  handleUnauthorized(response);
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }
-
   return response.json();
 }
 
@@ -97,10 +291,58 @@ function renderEmptyRow(tbody, colSpan, message) {
   tbody.appendChild(tr);
 }
 
-function renderFilesTable(files) {
-  const tbody = byId('filesTableBody');
+function createUploadListItem(nameText, detailText, variantClass) {
+  const li = document.createElement('li');
+  li.className = `upload-item ${variantClass}`.trim();
+
+  const nameSpan = document.createElement('span');
+  nameSpan.textContent = nameText;
+
+  const detailSpan = document.createElement('span');
+  detailSpan.textContent = detailText;
+
+  li.appendChild(nameSpan);
+  li.appendChild(detailSpan);
+  return li;
+}
+
+function renderSelectedFilesPreview(files) {
+  const list = byId('selectedFilesList');
+  list.textContent = '';
   if (!files || files.length === 0) {
-    renderEmptyRow(tbody, 7, 'No files found.');
+    toggleHidden(list, true);
+    return;
+  }
+  for (const file of files) {
+    const allowed = isAllowedClientFile(file.name);
+    const detail = allowed
+      ? `${formatBytes(file.size)} — Ready`
+      : `Disallowed type (${getFileExtension(file.name) || 'none'}). Allowed: ${ALLOWED_EXT_SUMMARY}`;
+    list.appendChild(createUploadListItem(file.name, detail, allowed ? '' : 'item-warn'));
+  }
+  toggleHidden(list, false);
+}
+
+function renderUploadResults(results) {
+  const list = byId('uploadResultsList');
+  list.textContent = '';
+  if (!results || results.length === 0) {
+    toggleHidden(list, true);
+    return;
+  }
+  for (const item of results) {
+    list.appendChild(createUploadListItem(item.name, item.message, item.ok ? 'item-ok' : 'item-err'));
+  }
+  toggleHidden(list, false);
+}
+
+function renderFilesTable(files, filterLabel = '') {
+  const count = files ? files.length : 0;
+  byId('filesMeta').textContent = filterLabel ? `${count} shown (${filterLabel})` : `${count} total`;
+
+  const tbody = byId('filesTableBody');
+  if (count === 0) {
+    renderEmptyRow(tbody, 7, filterLabel ? 'No files match the current filter.' : 'No files uploaded yet.');
     return;
   }
 
@@ -111,7 +353,7 @@ function renderFilesTable(files) {
     tr.appendChild(createTextCell(file.ownerId));
     tr.appendChild(createTextCell(file.originalName));
     tr.appendChild(createTextCell(file.extension));
-    tr.appendChild(createTextCell(`${file.sizeBytes} B`));
+    tr.appendChild(createTextCell(formatBytes(file.sizeBytes)));
     tr.appendChild(createTextCell(file.description));
 
     const actionsTd = document.createElement('td');
@@ -126,8 +368,11 @@ function renderFilesTable(files) {
 }
 
 function renderUsersTable(users) {
+  const count = users ? users.length : 0;
+  byId('usersMeta').textContent = `${count} registered`;
+
   const tbody = byId('usersTableBody');
-  if (!users || users.length === 0) {
+  if (count === 0) {
     renderEmptyRow(tbody, 4, 'No users found.');
     return;
   }
@@ -143,10 +388,13 @@ function renderUsersTable(users) {
   }
 }
 
-function renderLogsTable(logs) {
+function renderLogsTable(logs, filterLabel = '') {
+  const count = logs ? logs.length : 0;
+  byId('logsMeta').textContent = filterLabel ? `${count} shown (${filterLabel})` : `${count} recent`;
+
   const tbody = byId('logsTableBody');
-  if (!logs || logs.length === 0) {
-    renderEmptyRow(tbody, 8, 'No security events logged.');
+  if (count === 0) {
+    renderEmptyRow(tbody, 8, filterLabel ? 'No logs match the current filter.' : 'No security events logged.');
     return;
   }
 
@@ -165,40 +413,28 @@ function renderLogsTable(logs) {
   }
 }
 
-function updateDashboardVisibility() {
-  const isAuthed = Boolean(currentUser);
-  const isAdmin = Boolean(currentUser && currentUser.role === 'ADMIN');
-
-  toggleHidden(byId('authSection'), isAuthed);
-  toggleHidden(byId('sessionBar'), !isAuthed);
-  toggleHidden(byId('userDashboard'), !isAuthed);
-  toggleHidden(byId('adminDashboard'), !isAdmin);
-
-  if (isAuthed) {
-    byId('userBadge').textContent = `${currentUser.email} (${currentUser.role})`;
-  }
-}
-
-function resetToLoggedOut(message = '') {
-  setToken('');
-  currentUser = null;
-  toggleHidden(byId('editFileForm'), true);
-  updateDashboardVisibility();
-  if (message) {
-    showStatus(message, true);
-  }
+function describeActiveFilters(entries) {
+  return entries
+    .filter(([, value]) => Boolean(value))
+    .map(([key, value]) => `${key}: ${value}`)
+    .join(', ');
 }
 
 async function loadFiles(params = null) {
   let url = '/files';
+  let filterLabel = '';
   if (params && (params.q || params.extension)) {
     const search = new URLSearchParams();
     if (params.q) search.set('q', params.q);
     if (params.extension) search.set('extension', params.extension);
     url = `/files/search?${search.toString()}`;
+    filterLabel = describeActiveFilters([
+      ['query', params.q],
+      ['type', params.extension],
+    ]);
   }
   const data = await apiRequest(url);
-  renderFilesTable(data.files);
+  renderFilesTable(data.files, filterLabel);
 }
 
 async function loadAdminUsers() {
@@ -213,8 +449,12 @@ async function loadSecurityLogs() {
   if (eventType) params.set('eventType', eventType);
   if (severity) params.set('severity', severity);
   const query = params.toString();
+  const filterLabel = describeActiveFilters([
+    ['event', eventType],
+    ['severity', severity],
+  ]);
   const data = await apiRequest(query ? `/admin/security-logs?${query}` : '/admin/security-logs');
-  renderLogsTable(data.logs);
+  renderLogsTable(data.logs, filterLabel);
 }
 
 async function refreshAuthenticatedData() {
@@ -226,50 +466,78 @@ async function refreshAuthenticatedData() {
 
 async function handleRegister(event) {
   event.preventDefault();
+  const email = byId('regEmail').value.trim();
+  const password = byId('regPassword').value;
+  if (!validateRegisterFields(email, password)) {
+    showStatus('Fix the highlighted registration fields before submitting.', true);
+    return;
+  }
   try {
-    const email = byId('regEmail').value.trim();
-    const password = byId('regPassword').value;
     await apiRequest('/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
     byId('registerForm').reset();
-    showStatus('Account created. You can now log in.');
+    clearFieldErrors(['regEmailError', 'regPasswordError']);
+    byId('loginEmail').value = email;
+    showStatus('Account created. Sign in with your email and password to receive an MFA code.');
   } catch (err) {
     showStatus(err.message, true);
   }
 }
 
+function enterMfaStage(email, challengeData) {
+  clearMfaState();
+  byId('mfaChallengeId').value = challengeData.challengeId;
+  byId('mfaAccountNotice').textContent = `MFA challenge issued for ${email}. Enter the 6-digit code to finish signing in.`;
+  const hint = byId('devOtpHint');
+  if (challengeData.devOtp) {
+    hint.textContent = `Dev OTP: ${challengeData.devOtp}`;
+    toggleHidden(hint, false);
+  }
+  setStage(STAGES.MFA);
+  byId('mfaCode').focus();
+}
+
 async function handleLogin(event) {
   event.preventDefault();
+  const email = byId('loginEmail').value.trim();
+  const password = byId('loginPassword').value;
+  if (!validateLoginFields(email, password)) {
+    showStatus('Enter a valid email and password to continue.', true);
+    return;
+  }
   try {
-    const email = byId('loginEmail').value.trim();
-    const password = byId('loginPassword').value;
     const data = await apiRequest('/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
-    byId('mfaChallengeId').value = data.challengeId;
-    const hint = byId('devOtpHint');
-    if (data.devOtp) {
-      hint.textContent = `Dev OTP: ${data.devOtp}`;
-      toggleHidden(hint, false);
-    } else {
-      toggleHidden(hint, true);
-    }
-    showStatus('Password verified. Enter your 6-digit MFA code to finish signing in.');
+    byId('loginForm').reset();
+    clearFieldErrors(['loginEmailError', 'loginPasswordError']);
+    enterMfaStage(email, data);
+    showStatus('Password verified. Complete Stage 2 MFA verification.');
   } catch (err) {
     showStatus(err.message, true);
   }
 }
 
+function handleBackToAuth() {
+  clearMfaState();
+  clearStatus();
+  setStage(STAGES.AUTH);
+}
+
 async function handleVerifyMfa(event) {
   event.preventDefault();
+  const challengeId = byId('mfaChallengeId').value.trim();
+  const code = byId('mfaCode').value.trim();
+  if (!validateMfaFields(challengeId, code)) {
+    showStatus('Fix the highlighted MFA fields before verifying.', true);
+    return;
+  }
   try {
-    const challengeId = byId('mfaChallengeId').value.trim();
-    const code = byId('mfaCode').value.trim();
     const data = await apiRequest('/auth/mfa/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -277,11 +545,9 @@ async function handleVerifyMfa(event) {
     });
     setToken(data.token);
     currentUser = data.user;
-    byId('loginForm').reset();
-    byId('mfaForm').reset();
-    toggleHidden(byId('devOtpHint'), true);
-    updateDashboardVisibility();
-    showStatus(`Signed in as ${currentUser.email}.`);
+    clearMfaState();
+    setStage(STAGES.DASHBOARD);
+    showStatus(`Signed in as ${currentUser.email} (${currentUser.role}).`);
     await refreshAuthenticatedData();
   } catch (err) {
     showStatus(err.message, true);
@@ -300,23 +566,82 @@ async function handleLogout() {
   showStatus('Logged out cleanly.');
 }
 
-async function handleUpload(event) {
-  event.preventDefault();
-  const fileInput = byId('uploadFileInput');
-  if (!fileInput.files || fileInput.files.length === 0) {
-    showStatus('Select a file to upload.', true);
+function handleFileSelectionChange() {
+  setFieldError('uploadValidationError', '');
+  const results = byId('uploadResultsList');
+  results.textContent = '';
+  toggleHidden(results, true);
+  renderSelectedFilesPreview(Array.from(byId('uploadFileInput').files || []));
+}
+
+async function uploadOneFile(file, description) {
+  if (!isAllowedClientFile(file.name)) {
+    const ext = getFileExtension(file.name) || 'no extension';
+    return {
+      ok: false,
+      name: file.name,
+      message: `Blocked (${ext} not allowed). Use: ${ALLOWED_EXT_SUMMARY}`,
+    };
+  }
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('description', description);
+  try {
+    await apiRequest('/files', { method: 'POST', body: formData });
+    return { ok: true, name: file.name, message: 'Uploaded securely' };
+  } catch (err) {
+    if (err.message === 'Session expired') {
+      throw err;
+    }
+    return { ok: false, name: file.name, message: err.message };
+  }
+}
+
+function reportUploadBatchSummary(results) {
+  const succeeded = results.filter((item) => item.ok).length;
+  const failed = results.length - succeeded;
+  if (failed === 0) {
+    showStatus(`Uploaded ${succeeded} file${succeeded === 1 ? '' : 's'} securely.`);
     return;
   }
+  if (succeeded === 0) {
+    showStatus(`Upload failed for all ${failed} file${failed === 1 ? '' : 's'}. Review details below.`, true);
+    return;
+  }
+  showStatus(`Uploaded ${succeeded} of ${results.length} files (${failed} skipped/failed). Review details below.`, true);
+}
+
+async function handleUpload(event) {
+  event.preventDefault();
+  const files = Array.from(byId('uploadFileInput').files || []);
+  if (files.length === 0) {
+    setFieldError('uploadValidationError', 'Select at least one file before uploading.');
+    return;
+  }
+
+  setFieldError('uploadValidationError', '');
+  const description = byId('uploadDescInput').value.trim();
+  const submitBtn = byId('uploadSubmitBtn');
+  submitBtn.disabled = true;
+
   try {
-    const formData = new FormData();
-    formData.append('file', fileInput.files[0]);
-    formData.append('description', byId('uploadDescInput').value.trim());
-    await apiRequest('/files', { method: 'POST', body: formData });
+    const results = [];
+    for (const file of files) {
+      results.push(await uploadOneFile(file, description));
+    }
     byId('uploadForm').reset();
-    showStatus('File uploaded securely.');
-    await refreshAuthenticatedData();
+    renderSelectedFilesPreview([]);
+    renderUploadResults(results);
+    reportUploadBatchSummary(results);
+    if (results.some((item) => item.ok)) {
+      await refreshAuthenticatedData();
+    }
   } catch (err) {
-    showStatus(err.message, true);
+    if (err.message !== 'Session expired') {
+      showStatus(err.message, true);
+    }
+  } finally {
+    submitBtn.disabled = false;
   }
 }
 
@@ -337,6 +662,17 @@ async function handleResetSearch() {
   byId('searchForm').reset();
   try {
     await loadFiles();
+    clearStatus();
+  } catch (err) {
+    showStatus(err.message, true);
+  }
+}
+
+async function handleResetLogFilters() {
+  byId('logFilterForm').reset();
+  try {
+    await loadSecurityLogs();
+    clearStatus();
   } catch (err) {
     showStatus(err.message, true);
   }
@@ -351,13 +687,18 @@ function openEditForm(file) {
 
 async function handleEditSave(event) {
   event.preventDefault();
+  const originalName = byId('editFileName').value.trim();
+  if (!originalName) {
+    showStatus('Filename cannot be empty.', true);
+    return;
+  }
   try {
     const id = byId('editFileId').value;
     await apiRequest(`/files/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        originalName: byId('editFileName').value.trim(),
+        originalName,
         description: byId('editFileDesc').value.trim(),
       }),
     });
@@ -374,6 +715,7 @@ async function handleDownload(file) {
     const response = await fetch(`/files/${encodeURIComponent(file.id)}/download`, {
       headers: buildAuthHeaders(),
     });
+    handleUnauthorized(response);
     if (!response.ok) {
       throw new Error(await parseErrorMessage(response));
     }
@@ -390,7 +732,9 @@ async function handleDownload(file) {
       await loadSecurityLogs();
     }
   } catch (err) {
-    showStatus(err.message, true);
+    if (err.message !== 'Session expired') {
+      showStatus(err.message, true);
+    }
   }
 }
 
@@ -408,8 +752,11 @@ function bindEvents() {
   byId('registerForm').addEventListener('submit', handleRegister);
   byId('loginForm').addEventListener('submit', handleLogin);
   byId('mfaForm').addEventListener('submit', handleVerifyMfa);
+  byId('backToAuthBtn').addEventListener('click', handleBackToAuth);
   byId('logoutBtn').addEventListener('click', handleLogout);
+  byId('uploadFileInput').addEventListener('change', handleFileSelectionChange);
   byId('uploadForm').addEventListener('submit', handleUpload);
+  byId('clearUploadBtn').addEventListener('click', clearUploadState);
   byId('searchForm').addEventListener('submit', handleSearch);
   byId('resetSearchBtn').addEventListener('click', handleResetSearch);
   byId('editFileForm').addEventListener('submit', handleEditSave);
@@ -421,17 +768,18 @@ function bindEvents() {
     event.preventDefault();
     loadSecurityLogs().catch((err) => showStatus(err.message, true));
   });
+  byId('resetLogFilterBtn').addEventListener('click', handleResetLogFilters);
 }
 
 async function restoreSession() {
   if (!getToken()) {
-    updateDashboardVisibility();
+    setStage(STAGES.AUTH);
     return;
   }
   try {
     const data = await apiRequest('/auth/me');
     currentUser = data.user;
-    updateDashboardVisibility();
+    setStage(STAGES.DASHBOARD);
     await refreshAuthenticatedData();
   } catch {
     resetToLoggedOut();
